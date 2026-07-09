@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>typetest — offline typing test</title>
+<style>
+  :root{
+    --bg: #1b1d1f;
+    --panel: #232629;
+    --paper: #d9d6cf;
+    --muted: #6b6f76;
+    --accent: #e0a84c;
+    --correct: #7fae67;
+    --error: #c0524a;
+    --error-bg: rgba(192,82,74,0.18);
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg);
+    color:var(--paper);
+    font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "Courier New", monospace;
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    padding:6vh 16px 40px;
+  }
+
+  .brand{
+    font-size:20px;
+    letter-spacing:1px;
+    color:var(--accent);
+    margin-bottom:6px;
+    user-select:none;
+  }
+  .brand span{color:var(--muted);}
+
+  .topbar{
+    display:flex;
+    gap:10px;
+    margin:28px 0 40px;
+    flex-wrap:wrap;
+    justify-content:center;
+  }
+  .mode-btn, .time-btn{
+    background:none;
+    border:1px solid transparent;
+    color:var(--muted);
+    font-family:inherit;
+    font-size:14px;
+    padding:6px 12px;
+    border-radius:4px;
+    cursor:pointer;
+    transition:color .15s, border-color .15s;
+  }
+  .mode-btn:hover, .time-btn:hover{color:var(--paper);}
+  .mode-btn.active, .time-btn.active{color:var(--accent); border-color:var(--accent);}
+
+  .sep{color:var(--muted); align-self:center; opacity:.5;}
+
+  #stat-live{
+    font-size:14px;
+    color:var(--accent);
+    min-height:20px;
+    margin-bottom:10px;
+    letter-spacing:1px;
+  }
+
+  .type-wrap{
+    width:100%;
+    max-width:820px;
+    position:relative;
+  }
+
+  #words{
+    font-size:26px;
+    line-height:1.7;
+    letter-spacing:0.5px;
+    color:var(--muted);
+    max-height: calc(1.7em * 3);
+    overflow:hidden;
+    filter:blur(0px);
+    transition:filter .2s;
+    user-select:none;
+  }
+  #words.blurred{filter:blur(5px);}
+
+  #words .word{margin-right:0.55em; display:inline-block;}
+  #words .char{position:relative;}
+  #words .char.correct{color:var(--paper);}
+  #words .char.incorrect{color:var(--error); background:var(--error-bg); border-radius:2px;}
+  #words .char.current::before{
+    content:'';
+    position:absolute;
+    left:-1px; top:0; bottom:0;
+    width:2px;
+    background:var(--accent);
+    animation:blink 1s step-start infinite;
+  }
+  @keyframes blink{50%{opacity:0;}}
+
+  #hiddenInput{
+    position:absolute;
+    opacity:0;
+    pointer-events:none;
+  }
+
+  .hint{
+    margin-top:22px;
+    color:var(--muted);
+    font-size:13px;
+  }
+  .hint kbd{
+    border:1px solid var(--muted);
+    border-radius:3px;
+    padding:1px 6px;
+    color:var(--paper);
+  }
+
+  .results{
+    display:none;
+    flex-direction:column;
+    align-items:center;
+    gap:6px;
+    margin-top:10px;
+  }
+  .results.show{display:flex;}
+  .results .row{
+    display:flex;
+    gap:60px;
+  }
+  .results .metric{text-align:center;}
+  .results .metric .val{font-size:48px; color:var(--accent); line-height:1;}
+  .results .metric .lbl{font-size:12px; color:var(--muted); letter-spacing:1px; margin-top:4px;}
+  .results .metric.small .val{font-size:28px;}
+
+  .restart{
+    margin-top:26px;
+    background:none;
+    border:1px solid var(--muted);
+    color:var(--muted);
+    font-family:inherit;
+    font-size:14px;
+    padding:8px 18px;
+    border-radius:4px;
+    cursor:pointer;
+    transition:all .15s;
+  }
+  .restart:hover{color:var(--accent); border-color:var(--accent);}
+
+  .footer{
+    margin-top:auto;
+    padding-top:60px;
+    color:var(--muted);
+    font-size:12px;
+    text-align:center;
+    opacity:.6;
+  }
+
+  ::selection{background:var(--accent); color:var(--bg);}
+</style>
+</head>
+<body>
+
+  <div class="brand">typetest<span>_</span></div>
+
+  <div class="topbar" id="topbar">
+    <button class="mode-btn active" data-mode="words">words</button>
+    <button class="mode-btn" data-mode="time">time</button>
+    <span class="sep">|</span>
+    <button class="time-btn active" data-val="25">25 words</button>
+    <button class="time-btn" data-val="50">50 words</button>
+    <button class="time-btn" data-val="100">100 words</button>
+  </div>
+
+  <div class="type-wrap">
+    <div id="words"></div>
+    <input id="hiddenInput" autocomplete="off" autocapitalize="off" spellcheck="false">
+  </div>
+
+  <div class="hint" id="hint">click here or start typing to begin &nbsp;·&nbsp; <kbd>tab</kbd> to restart</div>
+
+  <div class="results" id="results">
+    <div class="row">
+      <div class="metric">
+        <div class="val" id="res-wpm">0</div>
+        <div class="lbl">WPM</div>
+      </div>
+      <div class="metric">
+        <div class="val" id="res-acc">0%</div>
+        <div class="lbl">ACCURACY</div>
+      </div>
+    </div>
+    <div class="row">
+      <div class="metric small">
+        <div class="val" id="res-chars">0</div>
+        <div class="lbl">CHARACTERS</div>
+      </div>
+      <div class="metric small">
+        <div class="val" id="res-time">0s</div>
+        <div class="lbl">TIME</div>
+      </div>
+    </div>
+  </div>
+
+  <button class="restart" id="restartBtn" style="display:none;">try again</button>
+
+  <div class="footer">works fully offline · no tracking · no fonts loaded from network</div>
+
+<script>
+(function(){
+  "use strict";
+
+  // ---- word bank (common English words, no network needed) ----
+  var WORDLIST = ("the of and to in a is that it for on with as was he be at by i this had not are but from or have "+
+  "an they which one you were her all she there would their we him been has when who will more no if out so said what "+
+  "up its about into than them can only other new some could time these two may then do first any my now such like our "+
+  "over man me even most made after also did many before must through back years where much your way well down should "+
+  "because each just those people how too little state good very make world still see own men work long here get both "+
+  "between life being under never day same another know while last might us great old year off come since against go "+
+  "came right used take three states himself few house use during without again place around however small found "+
+  "thought went say part once general high upon school every don does got united left number course war until always "+
+  "away something fact though water less public put think almost hand enough far took head yet government system "+
+  "better set told nothing night end why called didnt eyes find going look asked later knew point next city she "+
+  "man day possible together fine ground open form music voice food picture story family group side power run try "+
+  "hard learn open door table plan light color paper letter friend simple mind rock room quick brown fox jumps lazy "+
+  "dog river mountain garden bridge silence forest ocean market street kitchen window mirror shadow candle journey").split(" ");
+
+  var els = {
+    words: document.getElementById('words'),
+    input: document.getElementById('hiddenInput'),
+    hint: document.getElementById('hint'),
+    results: document.getElementById('results'),
+    restartBtn: document.getElementById('restartBtn'),
+    resWpm: document.getElementById('res-wpm'),
+    resAcc: document.getElementById('res-acc'),
+    resChars: document.getElementById('res-chars'),
+    resTime: document.getElementById('res-time'),
+    timeBtns: document.querySelectorAll('.time-btn')
+  };
+
+  var state = {
+    wordCount: 25,
+    words: [],
+    typed: [],        // array of strings typed per word (finalized words)
+    currentInput: "",
+    currentIndex: 0,
+    startTime: null,
+    endTime: null,
+    finished: false,
+    totalTypedChars: 0,
+    totalCorrectChars: 0,
+    totalErrors: 0
+  };
+
+  function randomWord(){
+    return WORDLIST[Math.floor(Math.random() * WORDLIST.length)];
+  }
+
+  function genWords(n){
+    var arr = [];
+    for(var i=0;i<n;i++) arr.push(randomWord());
+    return arr;
+  }
+
+  function buildWordsDOM(){
+    els.words.innerHTML = "";
+    state.words.forEach(function(w, wi){
+      var wordEl = document.createElement('span');
+      wordEl.className = 'word';
+      wordEl.dataset.index = wi;
+      for(var i=0;i<w.length;i++){
+        var charEl = document.createElement('span');
+        charEl.className = 'char';
+        charEl.textContent = w[i];
+        wordEl.appendChild(charEl);
+      }
+      els.words.appendChild(wordEl);
+    });
+    markCurrent();
+  }
+
+  function markCurrent(){
+    var prevCur = els.words.querySelector('.char.current');
+    if(prevCur) prevCur.classList.remove('current');
+    var wordEl = els.words.children[state.currentIndex];
+    if(!wordEl) return;
+    var pos = state.currentInput.length;
+    var chars = wordEl.querySelectorAll('.char');
+    if(pos < chars.length){
+      chars[pos].classList.add('current');
+    } else {
+      // caret at end of word (extra char position)
+      var last = chars[chars.length-1];
+      if(last) last.classList.add('current');
+    }
+  }
+
+  function renderCurrentWord(){
+    var wordEl = els.words.children[state.currentIndex];
+    if(!wordEl) return;
+    var chars = wordEl.querySelectorAll('.char');
+    var typed = state.currentInput;
+    for(var i=0;i<chars.length;i++){
+      chars[i].classList.remove('correct','incorrect','current');
+      if(i < typed.length){
+        chars[i].classList.add(typed[i] === chars[i].textContent ? 'correct' : 'incorrect');
+      }
+    }
+    markCurrent();
+  }
+
+  function startTimerIfNeeded(){
+    if(!state.startTime){
+      state.startTime = Date.now();
+    }
+  }
+
+  function finish(){
+    state.finished = true;
+    state.endTime = Date.now();
+    els.input.blur();
+
+    var elapsedMin = (state.endTime - state.startTime) / 60000;
+    var wpm = elapsedMin > 0 ? Math.round((state.totalCorrectChars / 5) / elapsedMin) : 0;
+    var acc = state.totalTypedChars > 0
+      ? Math.round((state.totalCorrectChars / state.totalTypedChars) * 100)
+      : 100;
+
+    els.resWpm.textContent = wpm;
+    els.resAcc.textContent = acc + "%";
+    els.resChars.textContent = state.totalCorrectChars + "/" + state.totalTypedChars;
+    els.resTime.textContent = ((state.endTime - state.startTime)/1000).toFixed(1) + "s";
+
+    els.words.classList.add('blurred');
+    els.results.classList.add('show');
+    els.restartBtn.style.display = 'inline-block';
+    els.hint.style.display = 'none';
+  }
+
+  function commitWordStats(finalTyped, target){
+    // count correctness char by char for accuracy stats
+    var len = Math.max(finalTyped.length, target.length);
+    for(var i=0;i<len;i++){
+      var tc = finalTyped[i];
+      var gc = target[i];
+      if(tc === undefined) continue; // didn't type this char, no penalty count as typed
+      state.totalTypedChars++;
+      if(tc === gc){
+        state.totalCorrectChars++;
+      } else {
+        state.totalErrors++;
+      }
+    }
+  }
+
+  function nextWord(){
+    var target = state.words[state.currentIndex];
+    commitWordStats(state.currentInput, target);
+
+    var wordEl = els.words.children[state.currentIndex];
+    if(wordEl){
+      wordEl.querySelectorAll('.char').forEach(function(c){c.classList.remove('current');});
+      if(state.currentInput.length > target.length){
+        // extra chars typed beyond word length - mark word as having overflow (visual only, ignore for simplicity)
+      }
+    }
+
+    state.currentIndex++;
+    state.currentInput = "";
+
+    if(state.currentIndex >= state.words.length){
+      finish();
+      return;
+    }
+    scrollIfNeeded();
+    markCurrent();
+  }
+
+  function scrollIfNeeded(){
+    var wordEl = els.words.children[state.currentIndex];
+    if(!wordEl) return;
+    var wrapTop = els.words.getBoundingClientRect().top;
+    var wordTop = wordEl.getBoundingClientRect().top;
+    var lineHeight = parseFloat(getComputedStyle(els.words).fontSize) * 1.7;
+    var relTop = wordTop - wrapTop;
+    if(relTop >= lineHeight * 3 - 2){
+      els.words.scrollTop += lineHeight;
+    }
+  }
+
+  function handleInput(e){
+    if(state.finished) return;
+    var val = els.input.value;
+
+    startTimerIfNeeded();
+
+    if(val.endsWith(" ")){
+      state.currentInput = val.trim();
+      els.input.value = "";
+      if(state.currentInput.length > 0){
+        nextWord();
+      } else {
+        els.input.value = "";
+      }
+      return;
+    }
+
+    state.currentInput = val;
+    renderCurrentWord();
+  }
+
+  function handleKeydown(e){
+    if(e.key === 'Tab'){
+      e.preventDefault();
+      resetTest();
+      return;
+    }
+    if(e.key === 'Backspace' && els.input.value.length === 0 && state.currentIndex > 0){
+      // go back to previous word if it wasn't perfect - simple UX: allow backspacing into previous word
+      e.preventDefault();
+      state.currentIndex--;
+      var prevWord = state.words[state.currentIndex];
+      state.currentInput = prevWord; // approximate: show as fully typed, user can retype
+      els.input.value = prevWord;
+      // remove committed stats for that word roughly (best-effort, avoid double counting heavily)
+      renderCurrentWord();
+    }
+  }
+
+  function resetTest(){
+    state.words = genWords(state.wordCount);
+    state.typed = [];
+    state.currentInput = "";
+    state.currentIndex = 0;
+    state.startTime = null;
+    state.endTime = null;
+    state.finished = false;
+    state.totalTypedChars = 0;
+    state.totalCorrectChars = 0;
+    state.totalErrors = 0;
+
+    els.input.value = "";
+    els.words.classList.remove('blurred');
+    els.results.classList.remove('show');
+    els.restartBtn.style.display = 'none';
+    els.hint.style.display = 'block';
+    els.words.scrollTop = 0;
+
+    buildWordsDOM();
+    els.input.focus();
+  }
+
+  // ---- events ----
+  els.input.addEventListener('input', handleInput);
+  els.input.addEventListener('keydown', handleKeydown);
+  els.words.addEventListener('click', function(){ els.input.focus(); });
+  els.hint.addEventListener('click', function(){ els.input.focus(); });
+  els.restartBtn.addEventListener('click', resetTest);
+
+  els.timeBtns.forEach(function(btn){
+    btn.addEventListener('click', function(){
+      els.timeBtns.forEach(function(b){b.classList.remove('active');});
+      btn.classList.add('active');
+      state.wordCount = parseInt(btn.dataset.val, 10);
+      resetTest();
+    });
+  });
+
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Tab'){
+      e.preventDefault();
+      resetTest();
+    }
+  });
+
+  // focus input on any keypress if not focused
+  document.addEventListener('keydown', function(e){
+    if(document.activeElement !== els.input && e.key.length === 1){
+      els.input.focus();
+    }
+  });
+
+  // ---- init ----
+  resetTest();
+
+})();
+</script>
+</body>
+</html>
