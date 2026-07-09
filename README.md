@@ -11,6 +11,11 @@
 - Runs entirely client-side; works offline once loaded
 ---
 
+# Live Demo
+[typetest](https://fwydmutton.github.io/typetest/)
+  
+---
+
 # Screenshot
 <img width="939" height="400" alt="Screenshot_20260709_232511" src="https://github.com/user-attachments/assets/f77eb4e6-ce9c-467f-b79c-3e41b63deea2" />
 ---
